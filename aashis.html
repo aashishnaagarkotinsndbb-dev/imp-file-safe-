@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Important Items Saver — Private (Local Auth)</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#10b981;--muted:#94a3b8;color-scheme:dark}
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans',sans-serif}
+    body{margin:0;min-height:100vh;background:linear-gradient(180deg,#071020, #0f1724);color:#e6eef6;padding:18px;display:flex;align-items:center;justify-content:center}
+    .app{width:100%;max-width:920px}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+    header h1{font-size:18px;margin:0}
+    .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,.6)}
+    .row{display:flex;gap:8px}
+    input,textarea,select,button{font:inherit}
+    .input-row{display:flex;gap:8px;margin-bottom:10px}
+    input[type=text],input[type=password],textarea,select{background:#071124;border:1px solid rgba(255,255,255,.04);padding:10px;border-radius:8px;color:inherit;outline:none;width:100%}
+    textarea{resize:vertical}
+    button{background:var(--accent);border:0;padding:10px 12px;border-radius:10px;color:#012018;font-weight:600;cursor:pointer}
+    .list{margin-top:12px;display:grid;gap:10px}
+    .item{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:10px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01))}
+    .meta{font-size:12px;color:var(--muted)}
+    .actions{display:flex;gap:6px}
+    .ghost{background:transparent;border:1px solid rgba(255,255,255,.06);padding:8px;border-radius:8px;color:var(--muted);cursor:pointer}
+    .muted{color:var(--muted);font-size:13px}
+    .auth{max-width:420px;margin:8px auto}
+    .hidden{display:none}
+    footer{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+    @media(max-width:760px){.input-row{flex-direction:column}.row{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Important Items Saver — Private</h1>
+      <div id="userArea" class="muted">Not signed in</div>
+    </header>
+
+    <div id="authCard" class="card auth">
+      <h3 style="margin-top:0">Sign in or Register</h3>
+      <div id="authForms">
+        <div id="signinForm">
+          <input id="signinUser" type="text" placeholder="Username" />
+          <input id="signinPass" type="password" placeholder="Password" />
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button id="btnSignin">Sign In</button>
+            <button id="showRegister" class="ghost">Register</button>
+          </div>
+        </div>
+
+        <div id="registerForm" class="hidden">
+          <input id="regUser" type="text" placeholder="Choose username" />
+          <input id="regPass" type="password" placeholder="Password" />
+          <input id="regPass2" type="password" placeholder="Confirm password" />
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button id="btnRegister">Create account</button>
+            <button id="showSignin" class="ghost">Back to sign in</button>
+          </div>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:10px">Note: This app uses local authentication (stored in your browser). For strong privacy across devices a server or encrypted backup is required.</p>
+    </div>
+
+    <div id="mainApp" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <div style="flex:1;display:flex;gap:8px;align-items:center">
+          <input id="search" type="text" placeholder="Search (title or description)" />
+          <select id="filterCat"><option value="all">All</option><option value="general">General</option><option value="password">Password</option><option value="document">Document</option><option value="finance">Finance</option></select>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button id="btnLogout" class="ghost">Logout</button>
+          <button id="btnExportAll" class="ghost">Export My Data</button>
+          <button id="btnDeleteAccount" class="ghost">Delete Account</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="input-row">
+          <input id="title" type="text" placeholder="Item name" />
+          <select id="category">
+            <option value="general">General</option>
+            <option value="password">Password</option>
+            <option value="document">Document</option>
+            <option value="finance">Finance</option>
+          </select>
+        </div>
+        <textarea id="notes" rows="4" placeholder="Details, passwords, notes... (stored locally)"></textarea>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button id="save">Save</button>
+          <button id="export" class="ghost">Export JSON</button>
+          <button id="import" class="ghost">Import JSON</button>
+          <input id="fileInput" type="file" accept="application/json" style="display:none" />
+        </div>
+      </div>
+
+      <div class="list" id="list"></div>
+
+      <footer>
+        <small class="meta">Your data is stored locally in the browser. Items are tied to your account on this device.</small>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // Simple local auth using SHA-256 password hashing (Web Crypto).
+    // Important: This is client-side only. Users and items are stored in localStorage.
+    // For real cross-device privacy and stronger security, a server and proper encryption are required.
+
+    // Storage keys
+    const USERS_KEY = 'iis_users_v1';
+    const ITEMS_KEY = 'iis_items_v1';
+    const CURR_KEY = 'iis_current_user';
+
+    // Helpers
+    const $ = sel => document.querySelector(sel);
+    function getUsers(){ try{return JSON.parse(localStorage.getItem(USERS_KEY)||'[]')}catch(e){return []} }
+    function setUsers(u){ localStorage.setItem(USERS_KEY, JSON.stringify(u)) }
+    function getItems(){ try{return JSON.parse(localStorage.getItem(ITEMS_KEY)||'[]')}catch(e){return []} }
+    function setItems(it){ localStorage.setItem(ITEMS_KEY, JSON.stringify(it)) }
+    function setCurrent(username){ localStorage.setItem(CURR_KEY, username); }
+    function getCurrent(){ return localStorage.getItem(CURR_KEY) }
+    function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+
+    async function sha256(str){
+      const enc = new TextEncoder().encode(str);
+      const hash = await crypto.subtle.digest('SHA-256', enc);
+      return Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
+    }
+
+    // UI refs
+    const signinForm = $('#signinForm'), registerForm = $('#registerForm');
+    const showRegister = $('#showRegister'), showSignin = $('#showSignin');
+    const btnRegister = $('#btnRegister'), btnSignin = $('#btnSignin');
+    const btnLogout = $('#btnLogout'), userArea = $('#userArea');
+    const authCard = $('#authCard'), mainApp = $('#mainApp');
+    const btnExportAll = $('#btnExportAll');
+    const btnDeleteAccount = $('#btnDeleteAccount');
+
+    // Auth actions
+    showRegister.addEventListener('click', ()=>{ signinForm.classList.add('hidden'); registerForm.classList.remove('hidden') });
+    showSignin.addEventListener('click', ()=>{ registerForm.classList.add('hidden'); signinForm.classList.remove('hidden') });
+
+    btnRegister.addEventListener('click', async ()=>{
+      const username = $('#regUser').value.trim();
+      const pass = $('#regPass').value;
+      const pass2 = $('#regPass2').value;
+      if(!username) return alert('Enter username');
+      if(pass.length<6) return alert('Password must be at least 6 characters');
+      if(pass!==pass2) return alert('Passwords do not match');
+      const users = getUsers();
+      if(users.find(u=>u.username.toLowerCase()===username.toLowerCase())) return alert('Username taken');
+      const hash = await sha256(username+':'+pass);
+      const user = {id:uid(),username,hash,created:Date.now()};
+      users.push(user); setUsers(users);
+      setCurrent(username);
+      $('#regUser').value=''; $('#regPass').value=''; $('#regPass2').value='';
+      onAuthChange();
+      alert('Account created and signed in');
+    });
+
+    btnSignin.addEventListener('click', async ()=>{
+      const username = $('#signinUser').value.trim();
+      const pass = $('#signinPass').value;
+      if(!username || !pass) return alert('Enter username and password');
+      const users = getUsers();
+      const user = users.find(u=>u.username.toLowerCase()===username.toLowerCase());
+      if(!user) return alert('No such account');
+      const hash = await sha256(username+':'+pass);
+      if(hash!==user.hash) return alert('Incorrect password');
+      setCurrent(user.username);
+      $('#signinUser').value=''; $('#signinPass').value='';
+      onAuthChange();
+      alert('Signed in');
+    });
+
+    btnLogout.addEventListener('click', ()=>{ if(confirm('Sign out?')){ localStorage.removeItem(CURR_KEY); onAuthChange(); } });
+
+    btnDeleteAccount.addEventListener('click', ()=>{
+      if(!confirm('Delete your account and all your items from this device? This cannot be undone.')) return;
+      const username = getCurrent(); if(!username) return;
+      let users = getUsers(); users = users.filter(u=>u.username!==username); setUsers(users);
+      let items = getItems(); items = items.filter(it=>it.owner!==username); setItems(items);
+      localStorage.removeItem(CURR_KEY);
+      onAuthChange();
+      alert('Account and data removed from this device');
+    });
+
+    btnExportAll.addEventListener('click', ()=>{
+      const username = getCurrent(); if(!username) return alert('Not signed in');
+      const items = getItems().filter(it=>it.owner===username);
+      const data = JSON.stringify(items, null, 2);
+      const blob = new Blob([data],{type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download = username+'_items.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    // Main app logic (items tied to username)
+    const listEl = $('#list');
+    const titleEl = $('#title');
+    const notesEl = $('#notes');
+    const catEl = $('#category');
+    const saveBtn = $('#save');
+    const searchEl = $('#search');
+    const importBtn = $('#import');
+    const exportBtn = $('#export');
+    const fileInput = $('#fileInput');
+    const filterCat = $('#filterCat');
+
+    function persistItems(items){ setItems(items) }
+    function renderList(filter=''){
+      const username = getCurrent(); if(!username) return;
+      listEl.innerHTML='';
+      const q = filter.trim().toLowerCase();
+      let items = getItems().filter(it=>it.owner===username);
+      if(filterCat.value!=='all') items = items.filter(it=>it.category===filterCat.value);
+      const filtered = items.filter(it=> (it.title+" "+it.notes+" "+it.category).toLowerCase().includes(q));
+      if(filtered.length===0){ listEl.innerHTML = '<div class="meta">No items found</div>'; return }
+      filtered.slice().reverse().forEach(it=>{
+        const el = document.createElement('div'); el.className='item';
+        el.innerHTML = `<div style="flex:1"><strong>${escapeHtml(it.title)}</strong><div class="meta">${new Date(it.created).toLocaleString()} • ${escapeHtml(it.category)}</div><div style="margin-top:8px;white-space:pre-wrap">${escapeHtml(it.notes)}</div></div>`;
+        const actions = document.createElement('div'); actions.className='actions';
+        const edit = document.createElement('button'); edit.className='ghost'; edit.textContent='Edit';
+        const del = document.createElement('button'); del.className='ghost'; del.textContent='Delete';
+        const copy = document.createElement('button'); copy.className='ghost'; copy.textContent='Copy';
+        edit.onclick = ()=>{ titleEl.value = it.title; notesEl.value = it.notes; catEl.value = it.category; saveBtn.dataset.editId = it.id; window.scrollTo({top:0,behavior:'smooth'}) }
+        del.onclick = ()=>{ if(confirm('Are you sure you want to delete this item?')){ let items = getItems(); items = items.filter(x=>x.id!==it.id); persistItems(items); renderList(searchEl.value) } }
+        copy.onclick = ()=>{ navigator.clipboard?.writeText(it.notes || it.title).then(()=>alert('Copied!')) }
+        actions.appendChild(copy); actions.appendChild(edit); actions.appendChild(del);
+        el.appendChild(actions);
+        listEl.appendChild(el);
+      })
+    }
+
+    function escapeHtml(s){ if(!s) return ''; return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') }
+
+    saveBtn.addEventListener('click', ()=>{
+      const username = getCurrent(); if(!username) return alert('Sign in first');
+      const title = titleEl.value.trim(); const notes = notesEl.value.trim(); const category = catEl.value;
+      if(!title) return alert('Please enter a name');
+      const editId = saveBtn.dataset.editId;
+      let items = getItems();
+      if(editId){ const idx = items.findIndex(i=>i.id===editId && i.owner===username); if(idx>-1){ items[idx].title = title; items[idx].notes = notes; items[idx].category = category; items[idx].updated = Date.now(); } delete saveBtn.dataset.editId; }
+      else { items.push({id:uid(),owner:username,title,notes,category,created:Date.now()}); }
+      persistItems(items); titleEl.value=''; notesEl.value=''; catEl.value='general'; renderList(searchEl.value);
+    });
+
+    searchEl.addEventListener('input', e=>renderList(e.target.value));
+    filterCat.addEventListener('change', ()=>renderList(searchEl.value));
+
+    exportBtn.addEventListener('click', ()=>{
+      const username = getCurrent(); if(!username) return alert('Not signed in');
+      const items = getItems().filter(it=>it.owner===username);
+      const data = JSON.stringify(items, null, 2);
+      const blob = new Blob([data],{type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download = username+'_items.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    importBtn.addEventListener('click', ()=> fileInput.click());
+    fileInput.addEventListener('change', async (e)=>{
+      const f = e.target.files[0]; if(!f) return;
+      try{
+        const txt = await f.text(); const imported = JSON.parse(txt);
+        if(!Array.isArray(imported)) throw new Error('Invalid file');
+        const username = getCurrent(); if(!username) return alert('Sign in first');
+        let items = getItems(); const existingIds = new Set(items.map(i=>i.id));
+        imported.forEach(it=>{ it.owner = username; if(!it.id || existingIds.has(it.id)) it.id = uid(); items.push(it); });
+        persistItems(items); renderList(''); alert('Import successful');
+      }catch(err){ alert('Failed to import: '+err.message) }
+      fileInput.value='';
+    });
+
+    // UI when auth changes
+    function onAuthChange(){ const username = getCurrent(); if(!username){ authCard.classList.remove('hidden'); mainApp.classList.add('hidden'); userArea.textContent = 'Not signed in'; renderList(''); return }
+      const users = getUsers(); const user = users.find(u=>u.username===username);
+      if(!user){ localStorage.removeItem(CURR_KEY); onAuthChange(); return }
+      authCard.classList.add('hidden'); mainApp.classList.remove('hidden'); userArea.textContent = 'Signed in: '+username; renderList(''); }
+
+    // Initialize
+    onAuthChange();
+  </script>
+</body>
+</html>
